@@ -8,6 +8,13 @@
       "when": 1783700269504,
       "tag": "0000_exotic_sentinel",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1783701443144,
+      "tag": "0001_flimsy_mauler",
+      "breakpoints": true
     }
   ]
 }

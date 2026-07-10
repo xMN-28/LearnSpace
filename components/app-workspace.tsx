@@ -68,6 +68,66 @@ const primaryNav = [
   ["notes", "Notes", FileText],
 ] as const;
 
+async function workspaceWrite(payload: Record<string, unknown>) {
+  const response = await fetch("/api/workspace", {
+    method: "POST",
+    credentials: "include",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const result = (await response.json()) as {
+    item?: Record<string, unknown>;
+    error?: string;
+  };
+  if (!response.ok)
+    throw new Error(result.error || "Unable to save this change.");
+  return result;
+}
+
+function useWorkspaceItems<T extends { id: string; title: string }>(
+  kind: string,
+  fallback: T[],
+) {
+  const [initialFallback] = useState(() => fallback);
+  const [items, setItems] = useState<T[]>(initialFallback);
+  useEffect(() => {
+    fetch("/api/workspace", { credentials: "include" })
+      .then((response) => response.json())
+      .then(async (payload: { grouped?: Record<string, T[]> }) => {
+        const stored = payload.grouped?.[kind];
+        if (stored?.length) {
+          setItems(stored);
+          return;
+        }
+        const created = await Promise.all(
+          initialFallback.map(async (entry) => {
+            const { id: _id, title, ...data } = entry;
+            void _id;
+            const result = await workspaceWrite({
+              action: "create",
+              kind,
+              title,
+              data,
+            });
+            return result.item as T;
+          }),
+        );
+        setItems(created);
+      })
+      .catch(() => undefined);
+  }, [kind, initialFallback]);
+  const create = async (title: string, data: Record<string, unknown>) => {
+    const result = await workspaceWrite({
+      action: "create",
+      kind,
+      title,
+      data,
+    });
+    if (result.item) setItems((old) => [result.item as T, ...old]);
+  };
+  return { items, setItems, create };
+}
+
 export function AppWorkspace({ user }: { user: SessionUser }) {
   const [view, setView] = useState<View>("home");
   const [sidebar, setSidebar] = useState(true);
@@ -85,6 +145,35 @@ export function AppWorkspace({ user }: { user: SessionUser }) {
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
+  }, []);
+  useEffect(() => {
+    fetch("/api/workspace", { credentials: "include" })
+      .then((response) => response.json())
+      .then(async (payload: { grouped?: Record<string, typeof seedTasks> }) => {
+        const stored = payload.grouped?.task;
+        if (stored?.length) {
+          setTaskRows(stored);
+          return;
+        }
+        const created = await Promise.all(
+          seedTasks.map(async (task) => {
+            const result = await workspaceWrite({
+              action: "create",
+              kind: "task",
+              title: task.title,
+              data: {
+                type: task.type,
+                due: task.due,
+                done: task.done,
+                node: task.node,
+              },
+            });
+            return result.item as unknown as (typeof seedTasks)[number];
+          }),
+        );
+        setTaskRows(created);
+      })
+      .catch(() => undefined);
   }, []);
   const navigate = (next: View) => {
     setView(next);
@@ -498,6 +587,26 @@ function RoadmapView({
   navigate: (v: View) => void;
 }) {
   const [tab, setTab] = useState("Canvas");
+  const addCustomNode = async () => {
+    const title = window.prompt("Name this custom roadmap node")?.trim();
+    if (!title) return;
+    await workspaceWrite({
+      action: "create",
+      kind: "custom-node",
+      title,
+      data: { roadmapId: roadmap.id, status: "not-started" },
+    });
+    notify(`Added “${title}” to your roadmap`);
+  };
+  const saveVersion = async () => {
+    await workspaceWrite({
+      action: "version",
+      roadmapId: roadmap.id,
+      label: "Manual canvas save",
+      snapshot: roadmap,
+    });
+    notify("Roadmap version saved");
+  };
   return (
     <div className="roadmap-page">
       <div className="roadmap-head">
@@ -526,7 +635,11 @@ function RoadmapView({
             >
               <Focus size={16} /> Continue learning
             </button>
-            <button className="icon-btn">
+            <button
+              className="icon-btn"
+              onClick={saveVersion}
+              title="Save roadmap version"
+            >
               <MoreHorizontal size={18} />
             </button>
           </div>
@@ -558,7 +671,7 @@ function RoadmapView({
           <button className="active" title="Select">
             <MousePointer2 size={17} />
           </button>
-          <button title="Add node">
+          <button title="Add node" onClick={addCustomNode}>
             <Plus size={17} />
           </button>
           <span />
@@ -592,10 +705,7 @@ function RoadmapView({
           <div className="mini-map-lines" />
           <span />
         </div>
-        <button
-          className="canvas-add"
-          onClick={() => notify("New custom node added to the canvas")}
-        >
+        <button className="canvas-add" onClick={addCustomNode}>
           <Plus size={18} /> Add node
         </button>
       </div>
@@ -1018,13 +1128,50 @@ function TasksView({
   rows: typeof seedTasks;
   setRows: React.Dispatch<React.SetStateAction<typeof seedTasks>>;
 }) {
+  const toggle = async (task: (typeof seedTasks)[number]) => {
+    const done = !task.done;
+    setRows((old) =>
+      old.map((item) => (item.id === task.id ? { ...item, done } : item)),
+    );
+    try {
+      await workspaceWrite({ action: "update", id: task.id, data: { done } });
+    } catch {
+      setRows((old) =>
+        old.map((item) =>
+          item.id === task.id ? { ...item, done: !done } : item,
+        ),
+      );
+    }
+  };
+  const addTask = async () => {
+    const title = window
+      .prompt("What learning task do you want to add?")
+      ?.trim();
+    if (!title) return;
+    const result = await workspaceWrite({
+      action: "create",
+      kind: "task",
+      title,
+      data: {
+        type: "Practice",
+        due: "This week",
+        done: false,
+        node: "Agentic AI Engineer",
+      },
+    });
+    if (result.item)
+      setRows((old) => [
+        result.item as unknown as (typeof seedTasks)[number],
+        ...old,
+      ]);
+  };
   return (
     <div className="page-pad collection-page">
       <PageHeading
         title="Learning tasks"
         copy="Turn every topic into something concrete you can finish."
         action={
-          <button className="button primary">
+          <button className="button primary" onClick={addTask}>
             <Plus size={16} /> Add task
           </button>
         }
@@ -1048,14 +1195,7 @@ function TasksView({
         </div>
         {rows.map((r) => (
           <div className={`collection-row ${r.done ? "done" : ""}`} key={r.id}>
-            <button
-              className="task-check"
-              onClick={() =>
-                setRows((old) =>
-                  old.map((t) => (t.id === r.id ? { ...t, done: !t.done } : t)),
-                )
-              }
-            >
+            <button className="task-check" onClick={() => toggle(r)}>
               {r.done && <Check size={14} />}
             </button>
             <strong>{r.title}</strong>
@@ -1073,13 +1213,37 @@ function TasksView({
 }
 
 function ResourcesView() {
+  const fallback = [
+    ...resources,
+    {
+      ...resources[1],
+      id: "r4",
+      title: "Agent evaluation: a practical guide",
+      source: "Anthropic Engineering",
+      tag: "Advanced",
+      status: "Saved",
+    },
+  ];
+  const { items, create } = useWorkspaceItems("resource", fallback);
+  const addResource = async () => {
+    const title = window.prompt("Resource title")?.trim();
+    if (!title) return;
+    const source = window.prompt("Source or URL")?.trim() || "Personal link";
+    await create(title, {
+      source,
+      type: "article",
+      duration: "Self-paced",
+      status: "Saved",
+      tag: "User added",
+    });
+  };
   return (
     <div className="page-pad collection-page">
       <PageHeading
         title="Resource library"
         copy="Everything worth learning from, connected back to your roadmap."
         action={
-          <button className="button primary">
+          <button className="button primary" onClick={addResource}>
             <Plus size={16} /> Add resource
           </button>
         }
@@ -1095,17 +1259,7 @@ function ResourcesView() {
         </button>
       </div>
       <div className="resource-grid">
-        {[
-          ...resources,
-          {
-            ...resources[1],
-            id: "r4",
-            title: "Agent evaluation: a practical guide",
-            source: "Anthropic Engineering",
-            tag: "Advanced",
-            status: "Saved",
-          },
-        ].map((r, i) => (
+        {items.map((r, i) => (
           <article className="resource-card" key={r.id}>
             <div className={`resource-cover cover-${i}`}>
               <span>{r.type}</span>
@@ -1128,19 +1282,33 @@ function ResourcesView() {
 }
 
 function ProjectsView() {
+  const { items, create } = useWorkspaceItems("project", projects);
+  const addProject = async () => {
+    const title = window.prompt("What do you want to build?")?.trim();
+    if (!title) return;
+    const description =
+      window.prompt("Describe the project outcome")?.trim() ||
+      "A practical learning project.";
+    await create(title, {
+      description,
+      progress: 0,
+      readiness: 25,
+      milestone: "Define the first milestone",
+    });
+  };
   return (
     <div className="page-pad collection-page">
       <PageHeading
         title="Projects"
         copy="Use connected skills to build evidence—not just consume more content."
         action={
-          <button className="button primary">
+          <button className="button primary" onClick={addProject}>
             <Plus size={16} /> New project
           </button>
         }
       />
       <div className="project-grid">
-        {projects.map((p, i) => (
+        {items.map((p, i) => (
           <article className="project-card" key={p.id}>
             <div className={`project-banner banner-${i}`}>
               <FolderKanban size={26} />
@@ -1318,47 +1486,108 @@ function ProgressView() {
 }
 
 function NotesView() {
+  const fallbackNotes = [
+    {
+      id: "note-1",
+      title: "Tool calling notes",
+      roadmap: "Agentic AI Engineer",
+      content:
+        "A tool is a typed contract. Validate inputs before execution and keep errors concise.",
+    },
+    {
+      id: "note-2",
+      title: "RAG architecture summary",
+      roadmap: "Agentic AI Engineer",
+      content:
+        "Retrieval quality depends on chunking, embeddings, ranking, and evaluation.",
+    },
+    {
+      id: "note-3",
+      title: "Design token decisions",
+      roadmap: "Product design systems",
+      content: "Tokens should encode intent rather than raw visual values.",
+    },
+  ];
+  const { items, setItems, create } = useWorkspaceItems("note", fallbackNotes);
+  const [activeId, setActiveId] = useState(fallbackNotes[0].id);
+  const active = items.find((note) => note.id === activeId) || items[0];
+  const addNote = async () => {
+    const title = window.prompt("Note title")?.trim();
+    if (!title) return;
+    await create(title, {
+      roadmap: "Agentic AI Engineer",
+      content: "Start writing…",
+    });
+  };
+  const saveNote = async (content: string) => {
+    if (!active) return;
+    setItems((old) =>
+      old.map((note) => (note.id === active.id ? { ...note, content } : note)),
+    );
+    await workspaceWrite({
+      action: "update",
+      id: active.id,
+      data: { content },
+    });
+  };
   return (
     <div className="page-pad notes-page">
       <PageHeading
         title="Connected notes"
         copy="Capture what matters and keep it attached to the concepts that gave it meaning."
         action={
-          <button className="button primary">
+          <button className="button primary" onClick={addNote}>
             <Plus size={16} /> New note
           </button>
         }
       />
       <div className="notes-layout">
         <aside>
-          <button className="active">
-            <FileText size={16} />
-            <span>
-              Tool calling notes<small>Agentic AI Engineer</small>
-            </span>
-          </button>
-          <button>
-            <FileText size={16} />
-            <span>
-              RAG architecture summary<small>Agentic AI Engineer</small>
-            </span>
-          </button>
-          <button>
-            <FileText size={16} />
-            <span>
-              Design token decisions<small>Product design systems</small>
-            </span>
-          </button>
+          {items.map((note) => (
+            <button
+              className={note.id === active?.id ? "active" : ""}
+              onClick={() => setActiveId(note.id)}
+              key={note.id}
+            >
+              <FileText size={16} />
+              <span>
+                {note.title}
+                <small>{note.roadmap}</small>
+              </span>
+            </button>
+          ))}
+          <div hidden>
+            <button className="active">
+              <FileText size={16} />
+              <span>
+                Tool calling notes<small>Agentic AI Engineer</small>
+              </span>
+            </button>
+            <button>
+              <FileText size={16} />
+              <span>
+                RAG architecture summary<small>Agentic AI Engineer</small>
+              </span>
+            </button>
+            <button>
+              <FileText size={16} />
+              <span>
+                Design token decisions<small>Product design systems</small>
+              </span>
+            </button>
+          </div>
         </aside>
         <article className="note-document">
           <span className="chip">Linked to Tool calling</span>
-          <h1>Tool calling notes</h1>
+          <h1>{active?.title || "Tool calling notes"}</h1>
           <p className="note-date">Last edited today · Autosaved</p>
           <h2>A tool is a typed contract</h2>
-          <p>
-            The model proposes an action; the application remains responsible
-            for validating, executing, and returning the result. That boundary
-            keeps the system dependable.
+          <p
+            contentEditable
+            suppressContentEditableWarning
+            onBlur={(event) => saveNote(event.currentTarget.innerText)}
+          >
+            {active?.content || "Start writing your note…"}
           </p>
           <blockquote>Never treat model output as trusted input.</blockquote>
           <h2>Failure handling checklist</h2>
@@ -1381,6 +1610,26 @@ function CommandPalette({
   close: () => void;
   navigate: (v: View) => void;
 }) {
+  const [query, setQuery] = useState("");
+  const [results, setResults] = useState<
+    Array<{ id: string; kind: string; title: string }>
+  >([]);
+  useEffect(() => {
+    if (!query.trim()) return;
+    const timer = window.setTimeout(() => {
+      fetch(`/api/workspace?q=${encodeURIComponent(query)}`, {
+        credentials: "include",
+      })
+        .then((response) => response.json())
+        .then(
+          (payload: {
+            items?: Array<{ id: string; kind: string; title: string }>;
+          }) => setResults(payload.items || []),
+        )
+        .catch(() => setResults([]));
+    }, 180);
+    return () => window.clearTimeout(timer);
+  }, [query]);
   const actions: [
     [string, View, typeof Home],
     ...Array<[string, View, typeof Home]>,
@@ -1396,23 +1645,56 @@ function CommandPalette({
       <div className="command-modal" onMouseDown={(e) => e.stopPropagation()}>
         <div className="command-input">
           <Search size={18} />
-          <input autoFocus placeholder="Search or type a command…" />
+          <input
+            autoFocus
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder="Search or type a command…"
+          />
           <kbd>ESC</kbd>
         </div>
-        <span className="command-label">Quick actions</span>
-        {actions.map(([label, v, Icon]) => (
-          <button
-            key={label}
-            onClick={() => {
-              navigate(v);
-              close();
-            }}
-          >
-            <Icon size={17} />
-            <span>{label}</span>
-            <kbd>↵</kbd>
-          </button>
-        ))}
+        <span className="command-label">
+          {query ? "Workspace results" : "Quick actions"}
+        </span>
+        {query &&
+          results.map((result) => (
+            <button
+              key={result.id}
+              onClick={() => {
+                const target: View =
+                  result.kind === "task"
+                    ? "tasks"
+                    : result.kind === "resource"
+                      ? "resources"
+                      : result.kind === "project"
+                        ? "projects"
+                        : "notes";
+                navigate(target);
+                close();
+              }}
+            >
+              <Search size={17} />
+              <span>
+                {result.title}
+                <small>{result.kind}</small>
+              </span>
+              <kbd>↵</kbd>
+            </button>
+          ))}
+        {!query &&
+          actions.map(([label, v, Icon]) => (
+            <button
+              key={label}
+              onClick={() => {
+                navigate(v);
+                close();
+              }}
+            >
+              <Icon size={17} />
+              <span>{label}</span>
+              <kbd>↵</kbd>
+            </button>
+          ))}
         <div className="command-foot">
           <span>
             <kbd>↑↓</kbd> Navigate

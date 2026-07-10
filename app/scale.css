@@ -1,0 +1,27 @@
+@media (min-width: 900px) {
+  .app-root {
+    zoom: 1.08;
+    width: 92.6vw;
+    height: 92.6vh;
+  }
+  .app-sidebar {
+    width: 252px;
+  }
+  .page-heading h1 {
+    font-size: 32px;
+  }
+  .side-nav button,
+  .sidebar-foot > button,
+  .sidebar-roadmap button {
+    font-size: 12px;
+  }
+  .global-search {
+    font-size: 11px;
+  }
+}
+
+@media (max-width: 899px) {
+  .app-root {
+    zoom: 1;
+  }
+}
