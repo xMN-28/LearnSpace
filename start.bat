@@ -25,17 +25,18 @@ if errorlevel 1 (
   exit /b 1
 )
 
-where python >nul 2>nul
+py -3.12 -c "import sys" >nul 2>nul
 if not errorlevel 1 (
-  set "LEARNSPACE_PYTHON=python"
+  set "LEARNSPACE_PYTHON=py -3.12"
 ) else (
-  where py >nul 2>nul
-  if errorlevel 1 (
+  python -c "import sys; raise SystemExit(0 if sys.version_info >= (3,12) else 1)" >nul 2>nul
+  if not errorlevel 1 (
+    set "LEARNSPACE_PYTHON=python"
+  ) else (
     call :install_python
     if errorlevel 1 exit /b 1
     goto :restart_required
   )
-  set "LEARNSPACE_PYTHON=py -3"
 )
 
 if not exist ".env.local" (
