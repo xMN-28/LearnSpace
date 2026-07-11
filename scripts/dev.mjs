@@ -8,8 +8,11 @@ const python=process.platform==="win32"
   : path.join(root,"backend",".venv","bin","python");
 if(!existsSync(python)){
   console.log("Preparing the local Python environment (first run only)…");
-  const bootstrapPython=process.platform==="win32"?"python":"python3";
-  let result=spawnSync(bootstrapPython,["-m","venv",path.join("backend",".venv")],{stdio:"inherit"});
+  const configuredPython=process.env.LEARNSPACE_PYTHON?.trim();
+  const bootstrapPython=configuredPython
+    ? configuredPython.split(/\s+/)
+    : [process.platform==="win32"?"python":"python3"];
+  let result=spawnSync(bootstrapPython[0],[...bootstrapPython.slice(1),"-m","venv",path.join("backend",".venv")],{stdio:"inherit"});
   if(result.status!==0)process.exit(result.status??1);
   result=spawnSync(python,["-m","pip","install","-e","backend[dev]"],{stdio:"inherit"});
   if(result.status!==0)process.exit(result.status??1);
