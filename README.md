@@ -1,98 +1,85 @@
-# vinext-starter
+# LearnSpace
 
-A clean full-stack starter running on
-[vinext](https://github.com/cloudflare/vinext), with optional Cloudflare D1 and
-Drizzle support.
+An AI-assisted visual learning workspace that turns ambitious goals into connected roadmaps, focused practice, projects, and real progress.
 
-## Prerequisites
+![LearnSpace dashboard](public/screenshots/dashboard.png)
 
-- Node.js `>=22.13.0`
+## What works
 
-## Quick Start
+- Username/password accounts, Google OAuth setup, recovery, sessions, export, and deletion
+- AI roadmap generation with persisted React Flow graphs
+- Editable nodes and edges with contextual right-click actions
+- Notes, tasks, projects, assessments, evidence, search, and activity history
+- On-demand YouTube resource discovery with AI-assisted ranking
+- Per-user dashboard aggregates, roadmap versions, progress, and learning signals
+- Seeded `demo` account with isolated sample content
+
+![Roadmap library](public/screenshots/roadmaps.png)
+
+![Interactive roadmap graph](public/screenshots/roadmap-graph.png)
+
+## Quick start
+
+Requires Node.js 22.13+, Python 3.12+, and an OpenAI API key for roadmap generation.
 
 ```bash
+git clone https://github.com/xMN-28/LearnSpace.git
+cd LearnSpace
+cp .env.example .env.local
+# Add OPENAI_API_KEY to .env.local
 npm install
-npm run dev
+npm run dev:full
+```
+
+Open [localhost:3000](http://localhost:3000). The first run creates the Python environment, installs backend dependencies, initializes SQLite, and seeds the demo workspace.
+
+Demo login: `demo` / `demo`
+
+> Windows PowerShell: use `Copy-Item .env.example .env.local` instead of `cp`.
+
+## Production-style local stack
+
+Docker Compose runs the frontend, FastAPI, PostgreSQL, Redis worker, MinIO, and Mailpit:
+
+```bash
+cp .env.example .env
+docker compose up --build
+```
+
+| Service | URL |
+| --- | --- |
+| LearnSpace | http://localhost:3000 |
+| API docs | http://localhost:8000/docs |
+| MinIO console | http://localhost:9001 |
+| Mailpit | http://localhost:8025 |
+
+## Configuration
+
+Copy `.env.example`; never commit your populated `.env` files. Core variables are:
+
+```dotenv
+OPENAI_API_KEY=
+SESSION_SECRET=replace-with-a-long-random-secret
+GOOGLE_CLIENT_ID=
+GOOGLE_CLIENT_SECRET=
+```
+
+Google login is optional. YouTube discovery uses a quota-free local extractor; `YOUTUBE_API_KEY` is only an optional provider override.
+
+## Tests
+
+```bash
 npm run build
+cd backend
+.venv/bin/python -m pytest
 ```
 
-This starter does not use `wrangler.jsonc`.
+On Windows, run `backend\\.venv\\Scripts\\python.exe -m pytest`.
 
-## Included Shape
+## Stack
 
-- edit site code under `app/`
-- `.openai/hosting.json` declares optional Sites D1 and R2 bindings
-- `vite.config.ts` simulates declared bindings for local development
-- `db/schema.ts` starts intentionally empty
-- `examples/d1/` contains an optional D1 example surface
-- `drizzle.config.ts` supports local migration generation when needed
+Vinext / React 19 / TypeScript / React Flow · FastAPI / SQLAlchemy · PostgreSQL or SQLite · Redis · MinIO · OpenAI
 
-## Workspace Auth Headers
+## License
 
-OpenAI workspace sites can read the current user's email from
-`oai-authenticated-user-email`.
-
-SIWC-authenticated workspace sites may also receive
-`oai-authenticated-user-full-name` when the user's SIWC profile has a non-empty
-`name` claim. The full-name value is percent-encoded UTF-8 and is accompanied by
-`oai-authenticated-user-full-name-encoding: percent-encoded-utf-8`.
-
-Treat the full name as optional and fall back to email when it is absent:
-
-```tsx
-import { headers } from "next/headers";
-
-export default async function Home() {
-  const requestHeaders = await headers();
-  const email = requestHeaders.get("oai-authenticated-user-email");
-  const encodedFullName = requestHeaders.get("oai-authenticated-user-full-name");
-  const fullName =
-    encodedFullName &&
-    requestHeaders.get("oai-authenticated-user-full-name-encoding") ===
-      "percent-encoded-utf-8"
-      ? decodeURIComponent(encodedFullName)
-      : null;
-
-  const displayName = fullName ?? email;
-  // ...
-}
-```
-
-## Optional Dispatch-Owned ChatGPT Sign-In
-
-Import the ready-to-use helpers from `app/chatgpt-auth.ts` when the site needs
-optional or required ChatGPT sign-in:
-
-- Use `getChatGPTUser()` for optional signed-in UI.
-- Use `requireChatGPTUser(returnTo)` for server-rendered pages that should send
-  anonymous visitors through Sign in with ChatGPT.
-- Use `chatGPTSignInPath(returnTo)` and `chatGPTSignOutPath(returnTo)` for
-  browser links or actions.
-- Pass a same-origin relative `returnTo` path for the destination after sign-in
-  or sign-out. The helper validates and safely encodes it.
-- Mark protected pages with `export const dynamic = "force-dynamic"` because
-  they depend on per-request identity headers.
-
-Dispatch owns `/signin-with-chatgpt`, `/signout-with-chatgpt`, `/callback`, the
-OAuth cookies, and identity header injection. Do not implement app routes for
-those reserved paths. Routes that do not import and call the helper remain
-anonymous-compatible.
-
-SIWC establishes identity only; it does not prove workspace membership. Use the
-Sites hosting platform's access policy controls for workspace-wide restrictions,
-or enforce explicit server-side membership or allowlist checks.
-
-Use SIWC for account pages, user-specific dashboards, saved records, and write
-actions tied to the current ChatGPT user. Leave public content anonymous.
-
-## Useful Commands
-
-- `npm run dev`: start local development
-- `npm run build`: verify the vinext build output
-- `npm test`: build the starter and verify its rendered loading skeleton
-- `npm run db:generate`: generate Drizzle migrations after schema changes
-
-## Learn More
-
-- [vinext Documentation](https://github.com/cloudflare/vinext)
-- [Drizzle D1 Guide](https://orm.drizzle.team/docs/get-started/d1-new)
+This repository is provided for learning and portfolio use. Add a license before redistributing it as a product.

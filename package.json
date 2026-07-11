@@ -7,6 +7,7 @@
   },
   "scripts": {
     "dev": "vinext dev",
+    "dev:full": "node scripts/dev.mjs",
     "build": "vinext build",
     "start": "vinext start",
     "test": "npm run build && node --test tests/rendered-html.test.mjs",
@@ -19,6 +20,7 @@
     "next": "16.2.6",
     "react": "19.2.6",
     "react-dom": "19.2.6"
+    ,"@xyflow/react": "^12.10.0"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "1.37.1",

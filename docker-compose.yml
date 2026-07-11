@@ -1,0 +1,59 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: learnspace
+      POSTGRES_PASSWORD: learnspace
+      POSTGRES_DB: learnspace
+    volumes: [postgres_data:/var/lib/postgresql/data]
+    ports: ["5432:5432"]
+    healthcheck: {test: ["CMD-SHELL", "pg_isready -U learnspace"], interval: 5s, timeout: 3s, retries: 20}
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address :9001
+    environment: {MINIO_ROOT_USER: learnspace, MINIO_ROOT_PASSWORD: learnspace-secret}
+    volumes: [minio_data:/data]
+    ports: ["9000:9000", "9001:9001"]
+  create-bucket:
+    image: minio/mc:latest
+    depends_on: [minio]
+    entrypoint: ["/bin/sh","-c","until mc alias set local http://minio:9000 learnspace learnspace-secret; do sleep 1; done; mc mb --ignore-existing local/learnspace-evidence"]
+  mailpit:
+    image: axllent/mailpit:latest
+    ports: ["1025:1025", "8025:8025"]
+  api:
+    build: ./backend
+    environment:
+      DATABASE_URL: postgresql+asyncpg://learnspace:learnspace@postgres:5432/learnspace
+      REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT_URL: http://minio:9000
+      SMTP_HOST: mailpit
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-5.4-nano}
+      SESSION_SECRET: ${SESSION_SECRET:-local-development-secret-change-me}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+    depends_on: {postgres: {condition: service_healthy}, redis: {condition: service_started}, minio: {condition: service_started}}
+    ports: ["8000:8000"]
+  worker:
+    build: ./backend
+    command: ["sh","-c","python -m app.bootstrap && arq app.worker.WorkerSettings"]
+    environment:
+      DATABASE_URL: postgresql+asyncpg://learnspace:learnspace@postgres:5432/learnspace
+      REDIS_URL: redis://redis:6379/0
+      S3_ENDPOINT_URL: http://minio:9000
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-5.4-nano}
+      SESSION_SECRET: ${SESSION_SECRET:-local-development-secret-change-me}
+      YOUTUBE_API_KEY: ${YOUTUBE_API_KEY:-}
+    depends_on: {postgres: {condition: service_healthy}, redis: {condition: service_started}}
+  web:
+    build: .
+    environment: {NEXT_PUBLIC_API_URL: http://localhost:8000/api/v1}
+    depends_on: [api]
+    ports: ["3000:3000"]
+volumes: {postgres_data: {}, minio_data: {}}
